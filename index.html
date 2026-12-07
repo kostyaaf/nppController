@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Camaro NPP Control</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0; padding: 16px; background: #0d1015; color: #f1f5f9;
+      display: flex; flex-direction: column; align-items: center;
+    }
+    .wrap { width: 100%; max-width: 440px; }
+    .card {
+      background: #171b22; border: 1px solid #28303d; border-radius: 16px;
+      padding: 16px; margin-bottom: 14px;
+    }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+    h1 { margin: 0; font-size: 1.05rem; letter-spacing: 0.8px; color: #cbd5e1; }
+    .badge { font-size: 0.75rem; padding: 4px 10px; border-radius: 999px; background: #262e3b; color: #94a3b8; font-weight: 700; }
+    .badge.on { background: #14532d; color: #4ade80; }
+    .btn {
+      width: 100%; padding: 16px; font-size: 1.05rem; font-weight: 700;
+      border: none; border-radius: 12px; cursor: pointer;
+    }
+    .btn:disabled { opacity: 0.35; }
+    .btn-conn { background: #2563eb; color: #fff; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .tile { background: #101318; border: 1px solid #232a35; border-radius: 12px; padding: 12px; }
+    .lbl { font-size: 0.72rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.8px; }
+    .val { font-size: 1.45rem; font-weight: 800; margin-top: 4px; }
+    .open { color: #ef4444; }
+    .closed { color: #22c55e; }
+    .bar-bg { width: 100%; height: 6px; background: #262e3b; border-radius: 4px; margin-top: 8px; overflow: hidden; }
+    .bar-fill { height: 100%; width: 0%; background: #38bdf8; transition: width 0.25s; }
+    canvas { width: 100%; height: 65px; margin-top: 10px; display: block; }
+    .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .btn-open { background: #dc2626; color: #fff; padding: 22px; }
+    .btn-close { background: #16a34a; color: #fff; padding: 22px; }
+    .btn-sub { background: #262e3b; color: #e2e8f0; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="header">
+        <h1>CAMARO NPP MONITOR</h1>
+        <span id="connBadge" class="badge">OFFLINE</span>
+      </div>
+      <button id="connBtn" class="btn btn-conn">Connect to NPP-Ctrl</button>
+    </div>
+
+    <div class="card">
+      <div class="grid">
+        <div class="tile">
+          <div class="lbl">Exhaust Valves</div>
+          <div id="vVal" class="val">--</div>
+        </div>
+        <div class="tile">
+          <div class="lbl">PWM Duty (200 Hz)</div>
+          <div id="dVal" class="val">-- %</div>
+        </div>
+        <div class="tile">
+          <div class="lbl">Battery (VBatt)</div>
+          <div id="bVal" class="val">--.-- V</div>
+          <div class="bar-bg"><div id="bBar" class="bar-fill"></div></div>
+        </div>
+        <div class="tile">
+          <div class="lbl">Relay Out (GP18)</div>
+          <div id="rVal" class="val">--</div>
+        </div>
+        <div class="tile">
+          <div class="lbl">Analog A (GP27)</div>
+          <div id="a1Val" class="val">--.- V</div>
+        </div>
+        <div class="tile">
+          <div class="lbl">Analog B (GP26)</div>
+          <div id="a2Val" class="val">--.- V</div>
+        </div>
+      </div>
+      <canvas id="spark" width="380" height="65"></canvas>
+    </div>
+
+    <div class="card">
+      <div class="controls">
+        <button id="openBtn" class="btn btn-open" disabled>OPEN VALVES</button>
+        <button id="closeBtn" class="btn btn-close" disabled>CLOSE VALVES</button>
+      </div>
+      <button id="relayBtn" class="btn btn-sub" disabled>TOGGLE RELAY (GP18)</button>
+    </div>
+  </div>
+
+  <script>
+    const SVC = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+    const RX  = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+    const TX  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+
+    let device, rxChar, rxBuf = '';
+    const hist = [];
+    const enc = new TextEncoder(), dec = new TextDecoder();
+    const $ = id => document.getElementById(id);
+
+    function drawSpark() {
+      const c = $('spark'), ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, c.width, c.height);
+      if (hist.length < 2) return;
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.beginPath();
+      hist.forEach((v, i) => {
+        const x = (i / 59) * c.width;
+        const y = c.height - ((Math.min(16, Math.max(10, v)) - 10) / 6) * c.height;
+        i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    function updateUI(v, r, b, a1, a2) {
+      const open = v === '1';
+      $('vVal').textContent = open ? 'OPEN' : 'CLOSED';
+      $('vVal').className = 'val ' + (open ? 'open' : 'closed');
+      $('dVal').textContent = open ? '80%' : '20%';
+      $('rVal').textContent = r === '1' ? 'ON' : 'OFF';
+
+      const volts = parseFloat(b);
+      if (!isNaN(volts)) {
+        $('bVal').textContent = volts.toFixed(2) + ' V';
+        const pct = Math.min(100, Math.max(0, ((volts - 11.0) / 4.0) * 100));
+        $('bBar').style.width = pct + '%';
+        hist.push(volts); if (hist.length > 60) hist.shift();
+        drawSpark();
+      }
+      if (a1 !== undefined) $('a1Val').textContent = parseFloat(a1).toFixed(1) + ' V';
+      if (a2 !== undefined) $('a2Val').textContent = parseFloat(a2).toFixed(1) + ' V';
+    }
+
+    function parseLine(line) {
+      const parts = line.trim().split(',');
+      // Matches CSV format: v,r,vbatt,anaA,anaB
+      if (parts.length === 5) {
+        updateUI(parts[0], parts[1], parts[2], parts[3], parts[4]);
+      }
+    }
+
+    async function send(cmd) {
+      if (rxChar) await rxChar.writeValueWithoutResponse(enc.encode(cmd + '\n'));
+    }
+
+    $('connBtn').onclick = async () => {
+      if (device && device.gatt.connected) { device.gatt.disconnect(); return; }
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ name: 'NPP-Ctrl' }],
+        optionalServices: [SVC]
+      });
+      device.addEventListener('gattserverdisconnected', () => {
+        $('connBadge').textContent = 'OFFLINE'; $('connBadge').classList.remove('on');
+        $('connBtn').textContent = 'Connect to NPP-Ctrl';
+        $('openBtn').disabled = $('closeBtn').disabled = $('relayBtn').disabled = true;
+      });
+      const srv = await device.gatt.connect();
+      const svc = await srv.getPrimaryService(SVC);
+      rxChar = await svc.getCharacteristic(RX);
+      const txChar = await svc.getCharacteristic(TX);
+      await txChar.startNotifications();
+      txChar.addEventListener('characteristicvaluechanged', e => {
+        rxBuf += dec.decode(e.target.value);
+        const lines = rxBuf.split('\n');
+        rxBuf = lines.pop();
+        lines.forEach(parseLine);
+      });
+      $('connBadge').textContent = 'CONNECTED'; $('connBadge').classList.add('on');
+      $('connBtn').textContent = 'Disconnect';
+      $('openBtn').disabled = $('closeBtn').disabled = $('relayBtn').disabled = false;
+      send('STATUS');
+    };
+
+    $('openBtn').onclick = () => send('OPEN');
+    $('closeBtn').onclick = () => send('CLOSE');
+    $('relayBtn').onclick = () => send('RELAY');
+  </script>
+</body>
+</html>
