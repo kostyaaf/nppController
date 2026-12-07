@@ -346,9 +346,11 @@ class NPPBluetooth:
     def send_telemetry(self):
         v = 1 if valve_open else 0
         r = 1 if relayOn else 0
-        # Format: "v,r,vbatt,anaA,anaB" (max 19 chars + \n = 20 bytes)
-        self.send(f"{v},{r},{vBattVolts:.2f},{analogAVolts:.2f},{analogBVolts:.2f}")
-        print(f"{v},{r},{vBattVolts:.2f},{analogAVolts:.2f},{analogBVolts:.2f}")
+        di1 = 1 if PositionCommadnInput.value() == 0 else 0
+        di2 = 1 if SecondCommandInput.value() == 0 else 0
+        # Format: "v,r,vbatt,anaA,anaB,di1,di2"
+        self.send(f"{v},{r},{vBattVolts:.2f},{analogAVolts:.2f},{analogBVolts:.2f},{di1},{di2}")
+        print(f"{v},{r},{vBattVolts:.2f},{analogAVolts:.2f},{analogBVolts:.2f},{di1},{di2}")
 
     def send_status(self):
         self.send(f"PWM,{DUTY_CLOSED_PCT},{DUTY_OPEN_PCT}")

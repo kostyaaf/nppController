@@ -31,6 +31,8 @@
     .val { font-size: 1.45rem; font-weight: 800; margin-top: 4px; }
     .open { color: #ef4444; }
     .closed { color: #22c55e; }
+    .input-on { color: #22c55e; }
+    .input-off { color: #94a3b8; }
     .bar-bg { width: 100%; height: 6px; background: #262e3b; border-radius: 4px; margin-top: 8px; overflow: hidden; }
     .bar-fill { height: 100%; width: 0%; background: #38bdf8; transition: width 0.25s; }
     canvas { width: 100%; height: 65px; margin-top: 10px; display: block; }
@@ -77,6 +79,14 @@
         <div class="tile">
           <div class="lbl">Relay Out</div>
           <div id="rVal" class="val">--</div>
+        </div>
+        <div class="tile">
+          <div class="lbl">Digital Input 1</div>
+          <div id="di1Val" class="val">--</div>
+        </div>
+        <div class="tile">
+          <div class="lbl">Digital Input 2</div>
+          <div id="di2Val" class="val">--</div>
         </div>
         <div class="tile">
           <div class="lbl">Analog A</div>
@@ -148,12 +158,23 @@
       ctx.stroke();
     }
 
-    function updateUI(v, r, b, a1, a2) {
+    function updateUI(v, r, b, a1, a2, di1, di2) {
       const open = v === '1';
       $('vVal').textContent = open ? 'OPEN' : 'CLOSED';
       $('vVal').className = 'val ' + (open ? 'open' : 'closed');
       $('dVal').textContent = (open ? openPwm : closedPwm) + '%';
       $('rVal').textContent = r === '1' ? 'ON' : 'OFF';
+
+      if (di1 !== undefined) {
+        const on = di1 === '1';
+        $('di1Val').textContent = on ? 'ON' : 'OFF';
+        $('di1Val').className = 'val ' + (on ? 'input-on' : 'input-off');
+      }
+      if (di2 !== undefined) {
+        const on = di2 === '1';
+        $('di2Val').textContent = on ? 'ON' : 'OFF';
+        $('di2Val').className = 'val ' + (on ? 'input-on' : 'input-off');
+      }
 
       const volts = parseFloat(b);
       if (!isNaN(volts)) {
@@ -184,9 +205,9 @@
         }
         return;
       }
-      // Matches CSV format: v,r,vbatt,anaA,anaB
-      if (parts.length === 5) {
-        updateUI(parts[0], parts[1], parts[2], parts[3], parts[4]);
+      // Matches CSV format: v,r,vbatt,anaA,anaB,di1,di2
+      if (parts.length === 7) {
+        updateUI(parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6]);
       }
     }
 
