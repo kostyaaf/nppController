@@ -37,7 +37,9 @@
     .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .btn-open { background: #dc2626; color: #fff; padding: 22px; }
     .btn-close { background: #16a34a; color: #fff; padding: 22px; }
-    .btn-sub { background: #262e3b; color: #e2e8f0; margin-top: 10px; }
+    .relay-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+    .btn-relay-on { background: #d97706; color: #fff; padding: 16px; }
+    .btn-relay-off { background: #334155; color: #e2e8f0; padding: 16px; }
   </style>
 </head>
 <body>
@@ -86,7 +88,10 @@
         <button id="openBtn" class="btn btn-open" disabled>OPEN VALVES</button>
         <button id="closeBtn" class="btn btn-close" disabled>CLOSE VALVES</button>
       </div>
-      <button id="relayBtn" class="btn btn-sub" disabled>TOGGLE RELAY (GP18)</button>
+      <div class="relay-controls">
+        <button id="relayOnBtn" class="btn btn-relay-on" disabled>RELAY ON (GP18)</button>
+        <button id="relayOffBtn" class="btn btn-relay-off" disabled>RELAY OFF (GP18)</button>
+      </div>
     </div>
   </div>
 
@@ -99,6 +104,13 @@
     const hist = [];
     const enc = new TextEncoder(), dec = new TextDecoder();
     const $ = id => document.getElementById(id);
+
+    function setButtonsEnabled(enabled) {
+      $('openBtn').disabled = !enabled;
+      $('closeBtn').disabled = !enabled;
+      $('relayOnBtn').disabled = !enabled;
+      $('relayOffBtn').disabled = !enabled;
+    }
 
     function drawSpark() {
       const c = $('spark'), ctx = c.getContext('2d');
@@ -153,7 +165,7 @@
       device.addEventListener('gattserverdisconnected', () => {
         $('connBadge').textContent = 'OFFLINE'; $('connBadge').classList.remove('on');
         $('connBtn').textContent = 'Connect to NPP-Ctrl';
-        $('openBtn').disabled = $('closeBtn').disabled = $('relayBtn').disabled = true;
+        setButtonsEnabled(false);
       });
       const srv = await device.gatt.connect();
       const svc = await srv.getPrimaryService(SVC);
@@ -168,13 +180,14 @@
       });
       $('connBadge').textContent = 'CONNECTED'; $('connBadge').classList.add('on');
       $('connBtn').textContent = 'Disconnect';
-      $('openBtn').disabled = $('closeBtn').disabled = $('relayBtn').disabled = false;
+      setButtonsEnabled(true);
       send('STATUS');
     };
 
     $('openBtn').onclick = () => send('OPEN');
     $('closeBtn').onclick = () => send('CLOSE');
-    $('relayBtn').onclick = () => send('RELAY');
+    $('relayOnBtn').onclick = () => send('RELAY ON');
+    $('relayOffBtn').onclick = () => send('RELAY OFF');
   </script>
 </body>
 </html>
