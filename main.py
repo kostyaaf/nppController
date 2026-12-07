@@ -24,8 +24,27 @@ VBATTMEAS_PIN = 28
 
 # --- GM NPP PWM Settings ---
 PWM_FREQ = 200       # 200 Hz required by GM NPP actuators
-DUTY_CLOSED = 13107  # ~20% duty cycle (0.20 * 65535)
-DUTY_OPEN = 52428    # ~80% duty cycle (0.80 * 65535)
+PWM_SETTINGS_FILE = "/pwm_settings.txt"
+
+def load_pwm_settings():
+    closed_pct = 20
+    open_pct = 80
+    try:
+        with open(PWM_SETTINGS_FILE, "r") as settings_file:
+            parts = settings_file.read().strip().split(",")
+        if len(parts) == 2:
+            saved_closed = int(parts[0])
+            saved_open = int(parts[1])
+            if 0 <= saved_closed <= 100 and 0 <= saved_open <= 100:
+                closed_pct = saved_closed
+                open_pct = saved_open
+    except (OSError, ValueError):
+        pass
+    return closed_pct, open_pct
+
+DUTY_CLOSED_PCT, DUTY_OPEN_PCT = load_pwm_settings()
+DUTY_CLOSED = int(DUTY_CLOSED_PCT * 65535 / 100)
+DUTY_OPEN = int(DUTY_OPEN_PCT * 65535 / 100)
 
 # Initialize hardware
 led = Pin("LED", Pin.OUT)
@@ -87,7 +106,7 @@ def do_open_valves():
     global valve_open
     pwm.duty_u16(DUTY_OPEN)
     valve_open = True
-    print("Valves: OPEN (80% duty @ 200 Hz)")
+    print(f"Valves: OPEN ({DUTY_OPEN_PCT}% duty @ 200 Hz)")
     ble_uart.send_status()
 ##############################################################
 # Close valves and turn off built-in LED
@@ -95,7 +114,7 @@ def do_close_valves():
     global valve_open
     pwm.duty_u16(DUTY_CLOSED)
     valve_open = False
-    print("Valves: CLOSED (20% duty @ 200 Hz)")
+    print(f"Valves: CLOSED ({DUTY_CLOSED_PCT}% duty @ 200 Hz)")
     ble_uart.send_status()  
 
 ##############################################################
@@ -332,10 +351,32 @@ class NPPBluetooth:
         print(f"{v},{r},{vBattVolts:.2f},{analogAVolts:.2f},{analogBVolts:.2f}")
 
     def send_status(self):
+        self.send(f"PWM,{DUTY_CLOSED_PCT},{DUTY_OPEN_PCT}")
         self.send_telemetry()
 
 ##############################################################
 # Scheduled handler for incoming BLE text commands
+def set_pwm_duties(closed_pct, open_pct):
+    global DUTY_CLOSED, DUTY_OPEN, DUTY_CLOSED_PCT, DUTY_OPEN_PCT
+    DUTY_CLOSED_PCT = closed_pct
+    DUTY_OPEN_PCT = open_pct
+    DUTY_CLOSED = int(closed_pct * 65535 / 100)
+    DUTY_OPEN = int(open_pct * 65535 / 100)
+
+    try:
+        with open(PWM_SETTINGS_FILE, "w") as settings_file:
+            settings_file.write(f"{closed_pct},{open_pct}")
+        print(f"PWM settings saved: CLOSED {closed_pct}%, OPEN {open_pct}%")
+    except OSError as exc:
+        print("PWM settings could not be saved:", exc)
+
+    if valve_open:
+        pwm.duty_u16(DUTY_OPEN)
+    else:
+        pwm.duty_u16(DUTY_CLOSED)
+    ble_uart.send(f"PWM {closed_pct} {open_pct}")
+    ble_uart.send_status()
+
 def handle_ble_command(raw_bytes):
     cmd = raw_bytes.decode("utf-8", "ignore").strip().upper()
     if cmd in ("OPEN", "1", "ON"):
@@ -356,6 +397,18 @@ def handle_ble_command(raw_bytes):
         CommandRelayOff()
     elif cmd in ("STATUS", "S", "?"):
         ble_uart.send_telemetry()
+    elif cmd.startswith("PWM "):
+        parts = cmd.split()
+        if len(parts) == 3:
+            try:
+                closed_pct = int(parts[1])
+                open_pct = int(parts[2])
+                if 0 <= closed_pct <= 100 and 0 <= open_pct <= 100:
+                    set_pwm_duties(closed_pct, open_pct)
+                    return
+            except ValueError:
+                pass
+        ble_uart.send("ERR")
     else:
         ble_uart.send("ERR")
 #!#### BLE ##########################################################

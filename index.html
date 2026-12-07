@@ -25,8 +25,8 @@
     }
     .btn:disabled { opacity: 0.35; }
     .btn-conn { background: #2563eb; color: #fff; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .tile { background: #101318; border: 1px solid #232a35; border-radius: 12px; padding: 12px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+    .tile { background: #101318; border: 1px solid #e5e9f0; border-radius: 12px; padding: 12px; }
     .lbl { font-size: 0.72rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.8px; }
     .val { font-size: 1.45rem; font-weight: 800; margin-top: 4px; }
     .open { color: #ef4444; }
@@ -35,11 +35,18 @@
     .bar-fill { height: 100%; width: 0%; background: #38bdf8; transition: width 0.25s; }
     canvas { width: 100%; height: 65px; margin-top: 10px; display: block; }
     .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .btn-open { background: #dc2626; color: #fff; padding: 22px; }
-    .btn-close { background: #16a34a; color: #fff; padding: 22px; }
+    .btn-open { background: #dc2626; color: #fff; padding: 20px; }
+    .btn-close { background: #16a34a; color: #fff; padding: 20px; }
     .relay-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
-    .btn-relay-on { background: #d97706; color: #fff; padding: 16px; }
-    .btn-relay-off { background: #334155; color: #e2e8f0; padding: 16px; }
+    .btn-relay-on { background: #d97706; color: #fff; padding: 20px; }
+    .btn-relay-off { background: #334155; color: #e2e8f0; padding: 20px; }
+    .pwm-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    .pwm-field { display: flex; flex-direction: column; gap: 6px; }
+    .pwm-field input {
+      width: 100%; height: 44px; border: 1px solid #3b4655; border-radius: 8px;
+      background: #101318; color: #f1f5f9; font-size: 1rem; padding: 8px 10px;
+    }
+    .btn-pwm { background: #2563eb; color: #fff; }
   </style>
 </head>
 <body>
@@ -68,15 +75,15 @@
           <div class="bar-bg"><div id="bBar" class="bar-fill"></div></div>
         </div>
         <div class="tile">
-          <div class="lbl">Relay Out (GP18)</div>
+          <div class="lbl">Relay Out</div>
           <div id="rVal" class="val">--</div>
         </div>
         <div class="tile">
-          <div class="lbl">Analog A (GP27)</div>
+          <div class="lbl">Analog A</div>
           <div id="a1Val" class="val">--.- V</div>
         </div>
         <div class="tile">
-          <div class="lbl">Analog B (GP26)</div>
+          <div class="lbl">Analog B</div>
           <div id="a2Val" class="val">--.- V</div>
         </div>
       </div>
@@ -89,9 +96,23 @@
         <button id="closeBtn" class="btn btn-close" disabled>CLOSE VALVES</button>
       </div>
       <div class="relay-controls">
-        <button id="relayOnBtn" class="btn btn-relay-on" disabled>RELAY ON (GP18)</button>
-        <button id="relayOffBtn" class="btn btn-relay-off" disabled>RELAY OFF (GP18)</button>
+        <button id="relayOnBtn" class="btn btn-relay-on" disabled>RELAY ON</button>
+        <button id="relayOffBtn" class="btn btn-relay-off" disabled>RELAY OFF</button>
       </div>
+    </div>
+
+    <div class="card">
+      <div class="pwm-settings">
+        <label class="pwm-field">
+          <span class="lbl">Closed PWM (%)</span>
+          <input id="closedPwm" type="number" min="0" max="100" step="1" value="20" />
+        </label>
+        <label class="pwm-field">
+          <span class="lbl">Open PWM (%)</span>
+          <input id="openPwm" type="number" min="0" max="100" step="1" value="80" />
+        </label>
+      </div>
+      <button id="applyPwmBtn" class="btn btn-pwm" disabled>APPLY PWM SETTINGS</button>
     </div>
   </div>
 
@@ -101,6 +122,7 @@
     const TX  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
 
     let device, rxChar, rxBuf = '';
+    let closedPwm = 20, openPwm = 80;
     const hist = [];
     const enc = new TextEncoder(), dec = new TextDecoder();
     const $ = id => document.getElementById(id);
@@ -110,6 +132,7 @@
       $('closeBtn').disabled = !enabled;
       $('relayOnBtn').disabled = !enabled;
       $('relayOffBtn').disabled = !enabled;
+      $('applyPwmBtn').disabled = !enabled;
     }
 
     function drawSpark() {
@@ -129,7 +152,7 @@
       const open = v === '1';
       $('vVal').textContent = open ? 'OPEN' : 'CLOSED';
       $('vVal').className = 'val ' + (open ? 'open' : 'closed');
-      $('dVal').textContent = open ? '80%' : '20%';
+      $('dVal').textContent = (open ? openPwm : closedPwm) + '%';
       $('rVal').textContent = r === '1' ? 'ON' : 'OFF';
 
       const volts = parseFloat(b);
@@ -146,6 +169,21 @@
 
     function parseLine(line) {
       const parts = line.trim().split(',');
+      if (parts.length === 3 && parts[0] === 'PWM') {
+        const closed = Number(parts[1]);
+        const open = Number(parts[2]);
+        if (Number.isInteger(closed) && Number.isInteger(open)) {
+          closedPwm = closed;
+          openPwm = open;
+          $('closedPwm').value = closed;
+          $('openPwm').value = open;
+          if ($('vVal').textContent !== '--') {
+            $('dVal').textContent =
+              ($('vVal').textContent === 'OPEN' ? openPwm : closedPwm) + '%';
+          }
+        }
+        return;
+      }
       // Matches CSV format: v,r,vbatt,anaA,anaB
       if (parts.length === 5) {
         updateUI(parts[0], parts[1], parts[2], parts[3], parts[4]);
@@ -188,6 +226,18 @@
     $('closeBtn').onclick = () => send('CLOSE');
     $('relayOnBtn').onclick = () => send('RELAY ON');
     $('relayOffBtn').onclick = () => send('RELAY OFF');
+    $('applyPwmBtn').onclick = () => {
+      const closed = Number($('closedPwm').value);
+      const open = Number($('openPwm').value);
+      if (!Number.isInteger(closed) || !Number.isInteger(open) ||
+          closed < 0 || closed > 100 || open < 0 || open > 100) {
+        alert('PWM values must be whole numbers from 0 to 100.');
+        return;
+      }
+      closedPwm = closed;
+      openPwm = open;
+      send(`PWM ${closed} ${open}`);
+    };
   </script>
 </body>
 </html>
